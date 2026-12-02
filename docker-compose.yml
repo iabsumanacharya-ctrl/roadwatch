@@ -1,0 +1,11 @@
+services:
+  roadwatch:
+    build: .
+    ports: ["3000:3000"]
+    environment:
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD in .env}
+      SESSION_SECRET: ${SESSION_SECRET:?set SESSION_SECRET in .env}
+    volumes: ["roadwatch-data:/data"]
+    restart: unless-stopped
+volumes:
+  roadwatch-data:
