@@ -1,0 +1,1185 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Road Crack & Hazard Severity Map</title>
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<style>
+  :root {
+    --panel: #ffffff;
+    --ink: #202124;
+    --muted: #5f6368;
+    --line: #dadce0;
+    --accent: #1a73e8;
+    --hover: #f1f3f4;
+    --shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+  }
+  html, body { height: 100%; margin: 0; overflow: hidden; }
+  body {
+    font: 14px/1.4 "Roboto", system-ui, -apple-system, "Segoe UI", sans-serif;
+    color: var(--ink);
+    background: #e5e3df;
+  }
+  #map { position: absolute; inset: 0; }
+
+  /* Floating Google-style Search Bar */
+  #search-container {
+    position: absolute;
+    top: 12px;
+    left: 12px;
+    z-index: 10;
+    width: min(380px, calc(100% - 24px));
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .search-box {
+    background: var(--panel);
+    border-radius: 24px;
+    box-shadow: var(--shadow);
+    display: flex;
+    align-items: center;
+    padding: 2px 12px;
+    border: 1px solid transparent;
+    transition: box-shadow 0.2s, border-radius 0.2s;
+  }
+  .search-box.open {
+    border-radius: 16px 16px 0 0;
+    border-bottom: 1px solid var(--line);
+  }
+  #q {
+    flex: 1;
+    border: 0;
+    background: transparent;
+    color: var(--ink);
+    font: inherit;
+    font-size: 15px;
+    padding: 10px 8px;
+    outline: none;
+  }
+  #q::placeholder { color: var(--muted); }
+  .icon-btn {
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+    padding: 8px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .icon-btn:hover { background: var(--hover); color: var(--ink); }
+  .icon-btn svg { width: 20px; height: 20px; fill: currentColor; }
+
+  #results-wrapper {
+    background: var(--panel);
+    border-radius: 0 0 16px 16px;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+    margin-top: -8px;
+    overflow: hidden;
+  }
+  #results-wrapper:empty { display: none; }
+  #results {
+    list-style: none;
+    margin: 0;
+    padding: 4px 0;
+    max-height: 45vh;
+    overflow-y: auto;
+  }
+  #results button {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    width: 100%;
+    text-align: left;
+    border: 0;
+    background: transparent;
+    color: var(--ink);
+    font: inherit;
+    padding: 10px 16px;
+    cursor: pointer;
+  }
+  #results button:hover { background: var(--hover); }
+  #results .pin-icon { color: var(--muted); margin-top: 2px; flex-shrink: 0; }
+  #results .res-title { font-weight: 500; display: block; }
+  #results .res-sub { font-size: 12px; color: var(--muted); display: block; }
+  #msg { padding: 12px 16px; color: var(--muted); font-size: 13px; }
+  #msg[hidden] { display: none; }
+
+  /* Quick Category Chips */
+  #chips {
+    display: flex;
+    gap: 8px;
+    overflow-x: auto;
+    padding-bottom: 4px;
+    scrollbar-width: none;
+  }
+  #chips::-webkit-scrollbar { display: none; }
+  .chip {
+    background: var(--panel);
+    color: var(--ink);
+    border: 0;
+    border-radius: 18px;
+    padding: 6px 14px;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 500;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
+    cursor: pointer;
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    transition: background 0.15s;
+  }
+  .chip:hover { background: var(--hover); }
+  .chip.active { background: #e8f0fe; color: var(--accent); }
+
+  /* FIXED GEO-ANCHORED REPORT MARKERS + NUMBER BADGE (1-6) */
+  /* MapLibre anchors the exact tip of the pin (anchor: 'bottom') to the geographic [lng, lat] so it never drifts when panning/zooming */
+  .report-marker-root {
+    position: relative;
+    width: 0;
+    height: 0;
+    cursor: pointer;
+    user-select: none;
+  }
+  .report-pin-anchor {
+    position: absolute;
+    left: -14px;
+    bottom: 0;
+    width: 28px;
+    height: 36px;
+    transition: transform 0.15s ease;
+    transform-origin: bottom center;
+  }
+  .report-marker-root:hover .report-pin-anchor {
+    transform: scale(1.12);
+    z-index: 30;
+  }
+  .report-badge {
+    position: absolute;
+    left: 16px;
+    bottom: 8px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: #ffffff;
+    color: #202124;
+    border-width: 2px;
+    border-style: solid;
+    border-radius: 14px;
+    padding: 3px 9px;
+    font-size: 12px;
+    font-weight: 700;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.28);
+    white-space: nowrap;
+    transition: transform 0.15s ease;
+  }
+  .report-marker-root:hover .report-badge {
+    transform: translateX(2px);
+    z-index: 30;
+  }
+  .report-badge .count-num {
+    color: #ffffff;
+    width: 19px;
+    height: 19px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    font-weight: 800;
+  }
+
+  /* 3-TIER CRACK DANGER COLOR SYSTEM */
+  /* 1. Most Dangerous (Reports 5 - 6): Glowing Red */
+  .sev-danger .report-pin-anchor {
+    filter: drop-shadow(0 0 8px rgba(255, 23, 68, 0.95)) drop-shadow(0 0 14px rgba(213, 0, 0, 0.75));
+    animation: dangerPulse 1.6s infinite ease-in-out;
+  }
+  .sev-danger .report-badge {
+    border-color: #ff1744;
+    box-shadow: 0 0 10px rgba(255, 23, 68, 0.65), 0 2px 6px rgba(0,0,0,0.28);
+  }
+  .sev-danger .count-num {
+    background: #ff1744;
+    box-shadow: 0 0 6px #ff1744;
+  }
+  @keyframes dangerPulse {
+    0%, 100% { filter: drop-shadow(0 0 6px rgba(255, 23, 68, 0.9)) drop-shadow(0 2px 3px rgba(0,0,0,0.4)); }
+    50% { filter: drop-shadow(0 0 14px rgba(255, 23, 68, 1)) drop-shadow(0 0 22px rgba(255, 23, 68, 0.85)); }
+  }
+
+  /* 2. Moderate / Less Dangerous (Reports 3 - 4): Dark Orange */
+  .sev-moderate .report-pin-anchor {
+    filter: drop-shadow(0 2px 4px rgba(230, 81, 0, 0.55));
+  }
+  .sev-moderate .report-badge {
+    border-color: #e65100;
+  }
+  .sev-moderate .count-num {
+    background: #e65100;
+  }
+
+  /* 3. Normal / Minor Cracks (Reports 1 - 2): Yellow */
+  .sev-normal .report-pin-anchor {
+    filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.35));
+  }
+  .sev-normal .report-badge {
+    border-color: #eab308;
+  }
+  .sev-normal .count-num {
+    background: #eab308;
+    color: #1f2937;
+  }
+
+  /* RIGHT SIDE: Crack Severity & Role Legend Panel */
+  #right-legend-panel {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    z-index: 12;
+    background: var(--panel);
+    border-radius: 12px;
+    box-shadow: var(--shadow);
+    padding: 12px 14px;
+    width: 235px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  #right-legend-panel h4 {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--ink);
+    border-bottom: 1px solid var(--line);
+    padding-bottom: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .legend-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .legend-dot {
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    border: 2px solid #ffffff;
+  }
+  .legend-dot.red-glow {
+    background: #ff1744;
+    box-shadow: 0 0 8px #ff1744, 0 0 14px rgba(255, 23, 68, 0.85);
+  }
+  .legend-dot.dark-orange {
+    background: #e65100;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.3);
+  }
+  .legend-dot.yellow-normal {
+    background: #eab308;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.3);
+  }
+  .legend-text {
+    display: flex;
+    flex-direction: column;
+    line-height: 1.25;
+  }
+  .legend-role {
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--ink);
+  }
+  .legend-desc {
+    font-size: 11px;
+    color: var(--muted);
+  }
+
+  /* Bottom-left Map Layers Card & Report Summary Pill */
+  #bottom-left-stack {
+    position: absolute;
+    bottom: 24px;
+    left: 12px;
+    z-index: 10;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  #report-legend {
+    background: var(--panel);
+    padding: 8px 12px;
+    border-radius: 10px;
+    box-shadow: var(--shadow);
+    font-size: 12px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  #report-legend b { color: #ff1744; font-size: 13px; }
+  #regen-reports {
+    border: 1px solid var(--line);
+    background: var(--hover);
+    color: var(--ink);
+    border-radius: 6px;
+    padding: 4px 8px;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  #regen-reports:hover { background: #e2e6ea; }
+
+  #layer-switcher {
+    background: var(--panel);
+    padding: 3px;
+    border-radius: 10px;
+    box-shadow: var(--shadow);
+    display: flex;
+    gap: 4px;
+    width: fit-content;
+  }
+  .layer-btn {
+    border: 0;
+    background: transparent;
+    color: var(--ink);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 500;
+    padding: 7px 12px;
+    border-radius: 7px;
+    cursor: pointer;
+  }
+  .layer-btn[aria-pressed="true"] {
+    background: var(--accent);
+    color: #fff;
+  }
+
+  /* Bottom-right Controls: My Location + Zoom (+/-) */
+  #bottom-right-controls {
+    position: absolute;
+    right: 12px;
+    bottom: 28px;
+    z-index: 10;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 10px;
+  }
+  #loc-btn {
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    border: 0;
+    background: var(--panel);
+    color: var(--ink);
+    box-shadow: var(--shadow);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  #loc-btn:hover { background: var(--hover); color: var(--accent); }
+  #loc-btn svg { width: 20px; height: 20px; fill: currentColor; }
+  #loc-btn.locating { animation: spin 1.2s linear infinite; color: var(--accent); }
+  @keyframes spin { 100% { transform: rotate(360deg); } }
+
+  .zoom-group {
+    background: var(--panel);
+    border-radius: 8px;
+    box-shadow: var(--shadow);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .zoom-btn {
+    width: 40px;
+    height: 36px;
+    border: 0;
+    background: transparent;
+    color: var(--ink);
+    font-size: 20px;
+    font-weight: 500;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .zoom-btn:first-child { border-bottom: 1px solid var(--line); }
+  .zoom-btn:hover { background: var(--hover); }
+
+  /* Place & Report Info Card (Bottom-Center) */
+  #place-card {
+    position: absolute;
+    bottom: 24px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 15;
+    width: min(410px, calc(100% - 120px));
+    background: var(--panel);
+    border-radius: 14px;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.28);
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  #place-card[hidden] { display: none; }
+  #place-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+  #place-title { font-size: 17px; font-weight: 600; color: var(--ink); margin: 0; }
+  #place-category { font-size: 12px; color: var(--accent); font-weight: 600; text-transform: uppercase; letter-spacing: 0.3px; }
+  #place-report-pill {
+    display: inline-block;
+    font-weight: 700;
+    font-size: 12px;
+    padding: 4px 10px;
+    border-radius: 12px;
+    width: fit-content;
+    margin-top: 2px;
+  }
+  #place-report-pill[hidden] { display: none; }
+  .pill-danger { background: #ffe5ea; color: #c50026; border: 1px solid #ff1744; }
+  .pill-moderate { background: #fff0e0; color: #b84100; border: 1px solid #e65100; }
+  .pill-normal { background: #fef9c3; color: #854d0e; border: 1px solid #eab308; }
+
+  #place-addr { font-size: 13px; color: var(--muted); margin: 2px 0; }
+  #place-coords { font-size: 12px; color: #80868b; }
+  #close-card {
+    border: 0;
+    background: var(--hover);
+    color: var(--muted);
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    cursor: pointer;
+    font-size: 16px;
+    flex-shrink: 0;
+  }
+
+  /* Toast */
+  #toast {
+    position: absolute;
+    top: 70px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 20;
+    background: #323232;
+    color: #fff;
+    padding: 10px 18px;
+    border-radius: 8px;
+    font-size: 13px;
+    box-shadow: var(--shadow);
+  }
+  #toast[hidden] { display: none; }
+
+  /* Blue pulsing dot for User Location */
+  .me-dot {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: #1a73e8;
+    border: 3px solid #ffffff;
+    box-shadow: 0 0 0 6px rgba(26, 115, 232, 0.25), 0 2px 4px rgba(0, 0, 0, 0.4);
+  }
+
+  .maplibregl-ctrl-bottom-left { display: none !important; }
+  @media (max-width: 720px) {
+    #right-legend-panel { top: auto; bottom: 118px; right: 12px; width: 205px; padding: 10px; }
+    #place-card { width: calc(100% - 24px); bottom: 110px; }
+  }
+</style>
+</head>
+<body>
+
+<div id="map"></div>
+
+<!-- Top-Left Google Maps Style Search & Category Chips -->
+<div id="search-container">
+  <div class="search-box" id="search-box">
+    <input id="q" type="search" placeholder="Search Ushagram, Burnpur, Durgapur, hotels..." autocomplete="off">
+    <button id="clear-btn" class="icon-btn" type="button" title="Clear" hidden>
+      <svg viewBox="0 0 24 24"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+    </button>
+    <button id="search-btn" class="icon-btn" type="button" title="Search">
+      <svg viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
+    </button>
+  </div>
+
+  <div id="results-wrapper">
+    <div id="msg" hidden></div>
+    <ul id="results"></ul>
+  </div>
+
+  <div id="chips">
+    <button class="chip" data-query="hotel">🏨 Hotels</button>
+    <button class="chip" data-query="restaurant">🍽️ Restaurants</button>
+    <button class="chip" data-query="hospital">🏥 Hospitals</button>
+    <button class="chip" data-query="cafe">☕ Cafes</button>
+    <button class="chip" data-query="atm">🏧 ATMs</button>
+    <button class="chip" data-query="park">🌳 Parks</button>
+  </div>
+</div>
+
+<!-- RIGHT SIDE: Crack Severity Color Symbol & Role Guide -->
+<aside id="right-legend-panel" aria-label="Crack Severity Guide">
+  <h4>Crack Severity Guide</h4>
+  <div class="legend-row">
+    <span class="legend-dot red-glow"></span>
+    <div class="legend-text">
+      <span class="legend-role">Most Dangerous (5–6)</span>
+      <span class="legend-desc">Severe / critical road cracks</span>
+    </div>
+  </div>
+  <div class="legend-row">
+    <span class="legend-dot dark-orange"></span>
+    <div class="legend-text">
+      <span class="legend-role">Less Dangerous (3–4)</span>
+      <span class="legend-desc">Moderate surface damage</span>
+    </div>
+  </div>
+  <div class="legend-row">
+    <span class="legend-dot yellow-normal"></span>
+    <div class="legend-text">
+      <span class="legend-role">Normal / Minor (1–2)</span>
+      <span class="legend-desc">Low risk / hairline cracks</span>
+    </div>
+  </div>
+</aside>
+
+<!-- Bottom-Left Report Legend + Map Style Switcher -->
+<div id="bottom-left-stack">
+  <div id="report-legend">
+    <span>📍 Total Reports: <b id="total-reports-count">0</b></span>
+    <button id="regen-reports" type="button" title="Randomize report counts (1-6)">↻ Refresh Counts</button>
+  </div>
+  <div id="layer-switcher" role="group" aria-label="Map layer">
+    <button class="layer-btn" data-mode="streets" aria-pressed="true">Default Map</button>
+    <button class="layer-btn" data-mode="satellite" aria-pressed="false">Satellite + Labels</button>
+  </div>
+</div>
+
+<!-- Bottom-Right My Location & Custom Zoom In / Out -->
+<div id="bottom-right-controls">
+  <button id="loc-btn" type="button" title="Your location">
+    <svg viewBox="0 0 24 24"><path d="M12 8c-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4-1.79-4-4-4zm8.94 3A8.994 8.994 0 0 0 13 3.06V1h-2v2.06A8.994 8.994 0 0 0 3.06 11H1v2h2.06A8.994 8.994 0 0 0 11 20.94V23h2v-2.06A8.994 8.994 0 0 0 20.94 13H23v-2h-2.06zM12 19c-3.87 0-7-3.13-7-7s3.13-7 7-7 7 3.13 7 7-3.13 7-7 7z"/></svg>
+  </button>
+  <div class="zoom-group">
+    <button id="zoom-in" class="zoom-btn" type="button" title="Zoom in">+</button>
+    <button id="zoom-out" class="zoom-btn" type="button" title="Zoom out">−</button>
+  </div>
+</div>
+
+<!-- Bottom-Center Place & Report Details Card -->
+<div id="place-card" hidden>
+  <div id="place-header">
+    <div>
+      <div id="place-category">Place</div>
+      <h3 id="place-title">Location Name</h3>
+    </div>
+    <button id="close-card" type="button" title="Close">×</button>
+  </div>
+  <div id="place-report-pill" hidden></div>
+  <div id="place-addr">Loading address...</div>
+  <div id="place-coords"></div>
+</div>
+
+<div id="toast" hidden></div>
+
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script>
+  var STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty';
+  var PHOTON_API = 'https://photon.komoot.io/api/';
+  var PHOTON_REV = 'https://photon.komoot.io/reverse';
+  var NOMINATIM_API = 'https://nominatim.openstreetmap.org/';
+
+  var toastEl = document.getElementById('toast');
+  var toastTimer;
+  function showToast(msg, duration) {
+    clearTimeout(toastTimer);
+    toastEl.textContent = msg;
+    toastEl.hidden = false;
+    toastTimer = setTimeout(function () { toastEl.hidden = true; }, duration || 4500);
+  }
+
+  var map = new maplibregl.Map({
+    container: 'map',
+    style: STYLE_URL,
+    center: [87.12, 23.62],
+    zoom: 10.6,
+    maxPitch: 60,
+    attributionControl: true
+  });
+
+  var currentMode = 'streets';
+
+  /*
+   * FIXED GEOGRAPHIC COORDINATES FOR REPORTED LOCATIONS
+   * Because markers are bound directly to [lng, lat] with anchor: 'center' on a 0x0 root
+   * where the pin tip sits at (0,0), moving or zooming the map locks every pin strictly
+   * to its exact real-world spot without any drifting!
+   */
+  var reportedPlaces = [
+    { name: 'Ushagram', area: 'Asansol, West Bengal', lng: 86.9936, lat: 23.6795 },
+    { name: 'Burnpur', area: 'Asansol, West Bengal', lng: 86.9388, lat: 23.6684 },
+    { name: 'Durgapur', area: 'Paschim Bardhaman, West Bengal', lng: 87.3119, lat: 23.5204 },
+    { name: 'Asansol Bazar', area: 'Asansol, West Bengal', lng: 86.9747, lat: 23.6889 },
+    { name: 'Raniganj', area: 'Paschim Bardhaman, West Bengal', lng: 87.1147, lat: 23.6223 },
+    { name: 'Kulti', area: 'Asansol, West Bengal', lng: 86.8511, lat: 23.7294 },
+    { name: 'Neamatpur', area: 'Asansol, West Bengal', lng: 86.8856, lat: 23.7145 },
+    { name: 'Benachity', area: 'Durgapur, West Bengal', lng: 87.2845, lat: 23.5532 },
+    { name: 'City Centre', area: 'Durgapur, West Bengal', lng: 87.3016, lat: 23.5385 },
+    { name: 'Andal', area: 'Paschim Bardhaman, West Bengal', lng: 87.1852, lat: 23.5754 },
+    { name: 'Barakar', area: 'Paschim Bardhaman, West Bengal', lng: 86.8185, lat: 23.7248 },
+    { name: 'Jamuria', area: 'Paschim Bardhaman, West Bengal', lng: 87.0772, lat: 23.7042 }
+  ];
+
+  var reportMarkers = [];
+
+  function randomCount1to6() {
+    return Math.floor(Math.random() * 6) + 1;
+  }
+
+  function getSeverityInfo(count) {
+    if (count >= 5) {
+      return {
+        sevClass: 'sev-danger',
+        pinColor: '#ff1744',
+        innerDot: '#ffffff',
+        roleLabel: 'Most Dangerous Crack',
+        pillClass: 'pill-danger'
+      };
+    } else if (count >= 3) {
+      return {
+        sevClass: 'sev-moderate',
+        pinColor: '#e65100',
+        innerDot: '#ffffff',
+        roleLabel: 'Less Dangerous Crack',
+        pillClass: 'pill-moderate'
+      };
+    } else {
+      return {
+        sevClass: 'sev-normal',
+        pinColor: '#eab308',
+        innerDot: '#202124',
+        roleLabel: 'Normal / Minor Crack',
+        pillClass: 'pill-normal'
+      };
+    }
+  }
+
+  function renderReportMarkers() {
+    reportMarkers.forEach(function (m) { m.remove(); });
+    reportMarkers = [];
+
+    var totalReports = 0;
+
+    reportedPlaces.forEach(function (place) {
+      var count = randomCount1to6();
+      place.reports = count;
+      totalReports += count;
+
+      var sev = getSeverityInfo(count);
+
+      // 0x0 root locked at exact [lng, lat] so pin tip never shifts during pan/zoom
+      var el = document.createElement('div');
+      el.className = 'report-marker-root ' + sev.sevClass;
+      el.title = place.name + ' — ' + count + ' reports (' + sev.roleLabel + ')';
+
+      el.innerHTML =
+        '<div class="report-pin-anchor">' +
+          '<svg width="28" height="36" viewBox="0 0 28 36">' +
+            '<path fill="' + sev.pinColor + '" stroke="#ffffff" stroke-width="2" d="M14 1C7.37 1 2 6.37 2 13c0 8.5 12 21 12 21s12-12.5 12-21c0-6.63-5.37-12-12-12z"/>' +
+            '<circle cx="14" cy="13" r="4.5" fill="' + sev.innerDot + '"/>' +
+          '</svg>' +
+        '</div>' +
+        '<div class="report-badge">' +
+          '<span>' + escapeHtml(place.name) + '</span>' +
+          '<span class="count-num">' + count + '</span>' +
+        '</div>';
+
+      el.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        map.flyTo({ center: [place.lng, place.lat], zoom: Math.max(map.getZoom(), 13), duration: 800 });
+        showPlaceCard(
+          { lng: place.lng, lat: place.lat },
+          place.name,
+          sev.roleLabel,
+          place.area,
+          count
+        );
+      });
+
+      var marker = new maplibregl.Marker({ element: el, anchor: 'center' })
+        .setLngLat([place.lng, place.lat])
+        .addTo(map);
+
+      reportMarkers.push(marker);
+    });
+
+    document.getElementById('total-reports-count').textContent = totalReports;
+  }
+
+  document.getElementById('regen-reports').addEventListener('click', function () {
+    renderReportMarkers();
+    showToast('Updated crack report numbers (1–6) & severity colors', 2500);
+  });
+
+  /* 
+   * GOOGLE MAPS STYLE ENHANCEMENT
+   */
+  function applyGoogleMapsLook() {
+    var style = map.getStyle();
+    if (!style || !style.layers) return;
+
+    if (!map.getSource('esri-satellite')) {
+      map.addSource('esri-satellite', {
+        type: 'raster',
+        tiles: [
+          'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'
+        ],
+        tileSize: 256,
+        attribution: 'Esri World Imagery'
+      });
+    }
+
+    var firstSymbolId = null;
+    for (var i = 0; i < style.layers.length; i++) {
+      if (style.layers[i].type === 'symbol') {
+        firstSymbolId = style.layers[i].id;
+        break;
+      }
+    }
+
+    if (!map.getLayer('satellite-layer') && firstSymbolId) {
+      map.addLayer({
+        id: 'satellite-layer',
+        type: 'raster',
+        source: 'esri-satellite',
+        layout: { visibility: currentMode === 'satellite' ? 'visible' : 'none' }
+      }, firstSymbolId);
+    }
+
+    style.layers.forEach(function (l) {
+      try {
+        var srcLayer = l['source-layer'] || '';
+
+        if (l.type === 'fill' || l.type === 'background') {
+          if (currentMode === 'satellite' && l.id !== 'satellite-layer') {
+            map.setLayoutProperty(l.id, 'visibility', 'none');
+          } else if (l.id !== 'satellite-layer') {
+            map.setLayoutProperty(l.id, 'visibility', 'visible');
+          }
+        }
+
+        if (l.type === 'line' && srcLayer === 'transportation') {
+          if (typeof l.minzoom === 'number' && l.minzoom > 10) {
+            map.setLayerZoomRange(l.id, 10, l.maxzoom || 24);
+          }
+          if (currentMode === 'streets' && /primary|trunk|motorway/i.test(l.id) && !/casing/i.test(l.id)) {
+            map.setPaintProperty(l.id, 'line-color', '#fcd667');
+          }
+        }
+
+        if (l.type === 'symbol') {
+          map.setLayoutProperty(l.id, 'visibility', 'visible');
+
+          if (srcLayer === 'transportation_name' && typeof l.minzoom === 'number' && l.minzoom > 11) {
+            map.setLayerZoomRange(l.id, 11, l.maxzoom || 24);
+          }
+          if (srcLayer === 'poi') {
+            map.setLayerZoomRange(l.id, 12, l.maxzoom || 24);
+            map.setLayoutProperty(l.id, 'text-optional', false);
+          }
+          if (srcLayer === 'place' && typeof l.minzoom === 'number' && l.minzoom > 6) {
+            map.setLayerZoomRange(l.id, Math.max(2, l.minzoom - 3), l.maxzoom || 24);
+          }
+
+          map.setLayoutProperty(l.id, 'text-padding', 1);
+
+          if (currentMode === 'satellite') {
+            map.setPaintProperty(l.id, 'text-color', '#ffffff');
+            map.setPaintProperty(l.id, 'text-halo-color', 'rgba(0,0,0,0.85)');
+            map.setPaintProperty(l.id, 'text-halo-width', 1.5);
+          }
+        }
+      } catch (e) {}
+    });
+  }
+
+  map.on('style.load', function () {
+    applyGoogleMapsLook();
+    if (!reportMarkers.length) {
+      renderReportMarkers();
+    }
+  });
+
+  // Layer Switcher
+  var layerBtns = document.querySelectorAll('.layer-btn');
+  layerBtns.forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      currentMode = btn.dataset.mode;
+      layerBtns.forEach(function (b) { b.setAttribute('aria-pressed', String(b === btn)); });
+      map.setStyle(STYLE_URL);
+    });
+  });
+
+  // Zoom In / Zoom Out buttons
+  document.getElementById('zoom-in').addEventListener('click', function () {
+    map.zoomIn({ duration: 300 });
+  });
+  document.getElementById('zoom-out').addEventListener('click', function () {
+    map.zoomOut({ duration: 300 });
+  });
+
+  /*
+   * CLICK ANY PLACE OR STREET ON THE MAP
+   */
+  var activePin = null;
+  var placeCard = document.getElementById('place-card');
+  var placeTitle = document.getElementById('place-title');
+  var placeCategory = document.getElementById('place-category');
+  var placeReportPill = document.getElementById('place-report-pill');
+  var placeAddr = document.getElementById('place-addr');
+  var placeCoords = document.getElementById('place-coords');
+
+  document.getElementById('close-card').addEventListener('click', function () {
+    placeCard.hidden = true;
+    if (activePin) { activePin.remove(); activePin = null; }
+  });
+
+  function showPlaceCard(lngLat, title, category, knownAddress, reportCount) {
+    if (activePin) activePin.remove();
+
+    var count = typeof reportCount === 'number' ? reportCount : randomCount1to6();
+    var sev = getSeverityInfo(count);
+
+    if (typeof reportCount !== 'number') {
+      activePin = new maplibregl.Marker({ color: sev.pinColor, anchor: 'bottom' })
+        .setLngLat(lngLat)
+        .addTo(map);
+    }
+
+    placeTitle.textContent = title || 'Dropped Pin';
+    placeCategory.textContent = category || sev.roleLabel;
+
+    placeReportPill.className = sev.pillClass;
+    placeReportPill.textContent = '📋 ' + count + (count === 1 ? ' Report' : ' Reports') + ' — ' + sev.roleLabel;
+    placeReportPill.hidden = false;
+
+    placeAddr.textContent = knownAddress || 'Finding full street address...';
+    placeCoords.textContent = lngLat.lat.toFixed(6) + ', ' + lngLat.lng.toFixed(6);
+    placeCard.hidden = false;
+
+    if (!knownAddress) {
+      fetch(PHOTON_REV + '?lat=' + lngLat.lat + '&lon=' + lngLat.lng)
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          if (d && d.features && d.features.length > 0) {
+            var p = d.features[0].properties || {};
+            if (!title && (p.name || p.street)) {
+              placeTitle.textContent = p.name || p.street;
+            }
+            var parts = uniq([p.name, p.street, p.district, p.city, p.state, p.postcode, p.country]);
+            placeAddr.textContent = parts.join(', ') || 'Address unavailable';
+          } else {
+            placeAddr.textContent = 'No street address recorded here';
+          }
+        })
+        .catch(function () {
+          placeAddr.textContent = 'Address lookup offline';
+        });
+    }
+  }
+
+  map.on('mousemove', function (e) {
+    var features = map.queryRenderedFeatures(e.point);
+    var hasNamedFeature = features.some(function (f) {
+      return f.layer.type === 'symbol' && f.properties && (f.properties.name || f.properties['name:en']);
+    });
+    map.getCanvas().style.cursor = hasNamedFeature ? 'pointer' : '';
+  });
+
+  map.on('click', function (e) {
+    var features = map.queryRenderedFeatures(e.point);
+    var clickedPOI = features.find(function (f) {
+      return f.layer.type === 'symbol' && f.properties && (f.properties.name || f.properties['name:en']);
+    });
+
+    if (clickedPOI) {
+      var p = clickedPOI.properties;
+      var name = p['name:en'] || p.name;
+      var cat = (p.subclass || p.class || 'Place').replace(/_/g, ' ');
+      showPlaceCard(e.lngLat, name, cat, null, null);
+    } else {
+      showPlaceCard(e.lngLat, null, 'Checked Road Spot', null, null);
+    }
+  });
+
+  /*
+   * SEARCH & CATEGORY CHIPS
+   */
+  var input = document.getElementById('q');
+  var searchBox = document.getElementById('search-box');
+  var resultsList = document.getElementById('results');
+  var msgEl = document.getElementById('msg');
+  var clearBtn = document.getElementById('clear-btn');
+  var searchTimer;
+  var searchSeq = 0;
+
+  function uniq(arr) {
+    var res = [];
+    arr.forEach(function (item) {
+      if (item && res.indexOf(item) === -1) res.push(item);
+    });
+    return res;
+  }
+
+  function setStatus(text) {
+    msgEl.textContent = text || '';
+    msgEl.hidden = !text;
+    updateSearchBoxRadius();
+  }
+
+  function updateSearchBoxRadius() {
+    var hasContent = !msgEl.hidden || resultsList.children.length > 0;
+    searchBox.classList.toggle('open', hasContent);
+  }
+
+  function parsePhotonFeature(f) {
+    var p = f.properties || {};
+    var c = f.geometry.coordinates;
+    var street = [p.housenumber, p.street].filter(Boolean).join(' ');
+    var title = p.name || street || p.city || p.state || p.country || 'Place';
+    var sub = uniq([p.name ? street : '', p.district, p.city, p.state, p.country])
+      .filter(function (s) { return s !== title; })
+      .join(', ');
+    var cat = (p.osm_value || p.osm_key || 'Place').replace(/_/g, ' ');
+    var bbox = p.extent && p.extent.length === 4 ? [p.extent[0], p.extent[3], p.extent[2], p.extent[1]] : null;
+    return { title: title, sub: sub, category: cat, lon: c[0], lat: c[1], bbox: bbox };
+  }
+
+  function runSearch(query) {
+    var seq = ++searchSeq;
+    setStatus('Searching...');
+    resultsList.innerHTML = '';
+
+    var localMatches = reportedPlaces.filter(function (rp) {
+      return rp.name.toLowerCase().indexOf(query.toLowerCase()) !== -1;
+    }).map(function (rp) {
+      var sev = getSeverityInfo(rp.reports);
+      return {
+        title: rp.name + ' (' + rp.reports + ' reports — ' + sev.roleLabel + ')',
+        sub: rp.area,
+        category: sev.roleLabel,
+        lon: rp.lng,
+        lat: rp.lat,
+        reports: rp.reports,
+        rawTitle: rp.name
+      };
+    });
+
+    var center = map.getCenter();
+    var url = PHOTON_API + '?limit=10&lang=en&lat=' + center.lat.toFixed(4) + '&lon=' + center.lng.toFixed(4) + '&q=' + encodeURIComponent(query);
+
+    fetch(url)
+      .then(function (r) { return r.json(); })
+      .then(function (data) {
+        if (seq !== searchSeq) return;
+        var remoteItems = (data.features || []).map(parsePhotonFeature);
+        var combined = localMatches.concat(remoteItems);
+
+        if (!combined.length) {
+          return fetch(NOMINATIM_API + 'search?format=jsonv2&limit=8&q=' + encodeURIComponent(query))
+            .then(function (r) { return r.json(); })
+            .then(function (nomItems) {
+              if (seq !== searchSeq) return;
+              var items = nomItems.map(function (it) {
+                var parts = it.display_name.split(', ');
+                return {
+                  title: parts[0],
+                  sub: parts.slice(1).join(', '),
+                  category: (it.type || 'Place').replace(/_/g, ' '),
+                  lon: +it.lon,
+                  lat: +it.lat,
+                  bbox: it.boundingbox ? [+it.boundingbox[2], +it.boundingbox[0], +it.boundingbox[3], +it.boundingbox[1]] : null
+                };
+              });
+              renderResults(items);
+            });
+        } else {
+          renderResults(combined);
+        }
+      })
+      .catch(function () {
+        if (seq === searchSeq) {
+          if (localMatches.length) renderResults(localMatches);
+          else setStatus('Search failed. Check your internet connection.');
+        }
+      });
+  }
+
+  var categoryMarkers = [];
+  function clearCategoryMarkers() {
+    categoryMarkers.forEach(function (m) { m.remove(); });
+    categoryMarkers = [];
+  }
+
+  function renderResults(items) {
+    resultsList.innerHTML = '';
+    if (!items.length) {
+      setStatus('No places found nearby. Try zooming out or searching another name.');
+      return;
+    }
+    setStatus('');
+
+    items.forEach(function (it) {
+      var li = document.createElement('li');
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.innerHTML =
+        '<span class="pin-icon">📍</span>' +
+        '<div><span class="res-title">' + escapeHtml(it.title) + '</span>' +
+        (it.sub ? '<span class="res-sub">' + escapeHtml(it.sub) + '</span>' : '') +
+        '</div>';
+
+      btn.addEventListener('click', function () {
+        resultsList.innerHTML = '';
+        updateSearchBoxRadius();
+        if (it.bbox && (it.bbox[0] !== it.bbox[2] || it.bbox[1] !== it.bbox[3])) {
+          map.fitBounds([[it.bbox[0], it.bbox[1]], [it.bbox[2], it.bbox[3]]], { padding: 60, maxZoom: 15, duration: 1000 });
+        } else {
+          map.flyTo({ center: [it.lon, it.lat], zoom: 15, duration: 1000 });
+        }
+        showPlaceCard({ lng: it.lon, lat: it.lat }, it.rawTitle || it.title, it.category, it.sub || it.title, it.reports || null);
+      });
+
+      li.appendChild(btn);
+      resultsList.appendChild(li);
+    });
+    updateSearchBoxRadius();
+  }
+
+  function escapeHtml(str) {
+    return String(str).replace(/[&<>"']/g, function (m) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m];
+    });
+  }
+
+  input.addEventListener('input', function () {
+    clearTimeout(searchTimer);
+    var q = input.value.trim();
+    clearBtn.hidden = !q;
+    if (q.length < 2) {
+      searchSeq++;
+      resultsList.innerHTML = '';
+      setStatus('');
+      return;
+    }
+    searchTimer = setTimeout(function () { runSearch(q); }, 350);
+  });
+
+  document.getElementById('search-btn').addEventListener('click', function () {
+    var q = input.value.trim();
+    if (q) runSearch(q);
+  });
+
+  input.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      var q = input.value.trim();
+      if (q) runSearch(q);
+    }
+  });
+
+  clearBtn.addEventListener('click', function () {
+    input.value = '';
+    clearBtn.hidden = true;
+    resultsList.innerHTML = '';
+    setStatus('');
+    clearCategoryMarkers();
+    document.querySelectorAll('.chip').forEach(function (c) { c.classList.remove('active'); });
+  });
+
+  document.querySelectorAll('.chip').forEach(function (chip) {
+    chip.addEventListener('click', function () {
+      var wasActive = chip.classList.contains('active');
+      document.querySelectorAll('.chip').forEach(function (c) { c.classList.remove('active'); });
+      clearCategoryMarkers();
+
+      if (wasActive) {
+        input.value = '';
+        clearBtn.hidden = true;
+        resultsList.innerHTML = '';
+        setStatus('');
+        return;
+      }
+
+      chip.classList.add('active');
+      var q = chip.dataset.query;
+      input.value = q;
+      clearBtn.hidden = false;
+
+      var c = map.getCenter();
+      fetch(PHOTON_API + '?limit=15&lang=en&lat=' + c.lat.toFixed(4) + '&lon=' + c.lng.toFixed(4) + '&q=' + encodeURIComponent(q))
+        .then(function (r) { return r.json(); })
+        .then(function (data) {
+          var items = (data.features || []).map(parsePhotonFeature);
+          renderResults(items);
+          items.forEach(function (it) {
+            var m = new maplibregl.Marker({ color: '#1a73e8', scale: 0.85, anchor: 'bottom' })
+              .setLngLat([it.lon, it.lat])
+              .addTo(map);
+            m.getElement().style.cursor = 'pointer';
+            m.getElement().addEventListener('click', function (ev) {
+              ev.stopPropagation();
+              showPlaceCard({ lng: it.lon, lat: it.lat }, it.title, it.category, it.sub || it.title, null);
+            });
+            categoryMarkers.push(m);
+          });
+        });
+    });
+  });
+
+  /*
+   * USE MY LOCATION
+   */
+  var locBtn = document.getElementById('loc-btn');
+  var meMarker = null;
+
+  function locateUser() {
+    if (!navigator.geolocation) {
+      showToast('Geolocation is not supported by your browser.');
+      return;
+    }
+    locBtn.classList.add('locating');
+    navigator.geolocation.getCurrentPosition(
+      function (pos) {
+        locBtn.classList.remove('locating');
+        var lngLat = [pos.coords.longitude, pos.coords.latitude];
+        if (meMarker) meMarker.remove();
+        var dot = document.createElement('div');
+        dot.className = 'me-dot';
+        meMarker = new maplibregl.Marker({ element: dot, anchor: 'center' }).setLngLat(lngLat).addTo(map);
+        map.flyTo({ center: lngLat, zoom: 15, duration: 1400 });
+        showPlaceCard({ lng: lngLat[0], lat: lngLat[1] }, 'Your Current Location', 'GPS Position', null, null);
+      },
+      function (err) {
+        locBtn.classList.remove('locating');
+        if (err.code === 1) {
+          showToast('Location permission blocked. Allow Location in your browser address bar.', 6000);
+        } else {
+          showToast('Could not determine your exact location. Turn on GPS/Wi-Fi.', 5000);
+        }
+      },
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+    );
+  }
+
+  locBtn.addEventListener('click', locateUser);
+</script>
+</body>
+</html>
