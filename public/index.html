@@ -32,7 +32,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
  <div class="topline"><div class="brand"><div class="logo">🛣️</div><div><h1>ROADWATCH</h1><p>AI-powered civic road monitoring</p></div></div><span class="pill">● LIVE</span></div>
  <p class="subtitle">Road condition command centre · Asansol, West Bengal</p>
  <nav class="nav" id="nav">
-  <button class="active" data-page="dashboard">Dashboard</button><button data-page="report">Report damage</button><button data-page="clusters">Map &amp; clusters</button><button data-page="priority">Repair priority</button><button data-page="admin">Admin panel</button>
+  <button class="active" data-page="dashboard">Dashboard</button><button data-page="report">Report damage</button><button data-page="detection">AI detection</button><button data-page="clusters">Map &amp; clusters</button><button data-page="priority">Repair priority</button><button data-page="admin">Admin panel</button>
  </nav>
 </header>
 <main class="main">
@@ -66,6 +66,17 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
   <div class="tiny" style="margin-top:6px">Tap the map or drag the pin to correct the location.</div>
   <label for="notes">Additional observations</label><textarea id="notes" maxlength="1000" placeholder="Describe the damage, traffic conditions or nearby landmark..."></textarea>
   <button class="btn full" id="submitBtn" type="button">Submit report</button><div id="reportMessage"></div>
+ </div>
+</section>
+
+<section id="detection" class="page hidden">
+ <div class="pagehead"><div><h2>AI damage detection</h2><p>Simulated YOLO11s · RDD2022 inference screen.</p></div><span class="tag">Simulation</span></div>
+ <div class="notice">This screen simulates model output. It does not load YOLO11 weights or analyse any real image, and results are not saved to reports.</div>
+ <div class="card">
+  <label for="testImage">Choose a test scenario</label>
+  <select id="testImage"><option value="pothole">Pothole · D40</option><option value="long">Longitudinal crack · D00</option><option value="trans">Transverse crack · D10</option><option value="alligator">Alligator crack · D20</option></select>
+  <div class="upload" style="margin-top:13px"><div style="font-size:34px">🔍</div><b>Road image analysis preview</b><p class="tiny">Run the simulation to display a sample detection and confidence score.</p><button class="btn" type="button" id="detectBtn">Run demo detection</button></div>
+  <div id="detectionResult" aria-live="polite"></div>
  </div>
 </section>
 
@@ -112,5 +123,12 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
 <script src="app.js"></script>
+<script>
+document.getElementById('detectBtn').addEventListener('click',()=>{
+ const map={pothole:['D40 · Pothole',92.4],long:['D00 · Longitudinal crack',89.1],trans:['D10 · Transverse crack',86.7],alligator:['D20 · Alligator crack',94.2]};
+ const r=map[document.getElementById('testImage').value];
+ document.getElementById('detectionResult').innerHTML=`<div class="result"><span class="tag">SIMULATED MODEL OUTPUT</span><h3 style="margin:10px 0 5px">${r[0]}</h3><div class="row"><span class="muted">Confidence score</span><b style="font-size:23px">${r[1]}%</b></div><div class="bar"><span style="width:${r[1]}%"></span></div><p class="tiny">Sample values only. A real deployment must run a connected YOLO11 RDD2022 checkpoint against the uploaded image.</p></div>`;
+});
+</script>
 </body>
 </html>
