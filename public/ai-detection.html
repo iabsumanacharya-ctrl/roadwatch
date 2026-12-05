@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RoadWatch | AI Damage Detection</title>
+<style>
+:root{--teal:#18766d;--bg:#f3f6f6;--ink:#1b3037;--muted:#687b80;--line:#dce5e5;--card:#fff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 Inter,ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,Arial}
+button,select{font:inherit}button{cursor:pointer}
+.main{max-width:1180px;margin:auto;padding:22px}
+.pagehead{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:18px}.pagehead h2{font-size:23px;margin:0}.pagehead p{color:var(--muted);margin:4px 0 0;font-size:13px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:15px;padding:16px;margin-bottom:14px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:10px}.muted{color:var(--muted)}.tiny{font-size:12px;color:var(--muted)}
+.tag{display:inline-block;padding:4px 8px;border-radius:20px;font-size:11px;font-weight:700;background:#e8f2ef;color:#276c59}
+.bar{height:8px;border-radius:20px;background:#e8eeee;overflow:hidden;margin-top:8px}.bar span{display:block;height:100%;border-radius:20px;background:var(--teal)}
+label{display:block;font-size:12px;font-weight:700;margin:12px 0 6px}
+select{width:100%;padding:11px 12px;border:1px solid #cfdada;border-radius:9px;background:#fff;color:var(--ink);outline-color:var(--teal)}
+.btn{border:0;background:var(--teal);color:#fff;border-radius:9px;padding:11px 15px;font-weight:700}
+.upload{border:1.5px dashed #a9bdbc;border-radius:12px;padding:18px;text-align:center;background:#f8fbfa}
+.result{background:#f0f7f5;border:1px solid #d3e7df;border-radius:12px;padding:14px;margin-top:13px}
+.notice{padding:11px;border-radius:9px;background:#fff5df;color:#795a1c;font-size:12px;margin-bottom:14px}
+@media(max-width:760px){.main{padding:15px}.pagehead h2{font-size:20px}}
+</style>
+</head>
+<body>
+<main class="main">
+ <div class="pagehead"><div><h2>AI damage detection</h2><p>Simulated YOLO11s · RDD2022 inference screen.</p></div><span class="tag">Simulation</span></div>
+ <div class="notice">This public demo simulates model output. It does not load YOLO11 weights or perform real inference.</div>
+ <div class="card">
+  <label for="testImage">Choose a test scenario</label>
+  <select id="testImage">
+   <option value="pothole">Pothole · D40</option>
+   <option value="long">Longitudinal crack · D00</option>
+   <option value="trans">Transverse crack · D10</option>
+   <option value="alligator">Alligator crack · D20</option>
+  </select>
+  <div class="upload" style="margin-top:13px">
+   <div style="font-size:34px">🔍</div>
+   <b>Road image analysis preview</b>
+   <p class="tiny">Run the simulation to display a sample detection and confidence score.</p>
+   <button class="btn" onclick="runDetection()">Run demo detection</button>
+  </div>
+  <div id="detectionResult" aria-live="polite"></div>
+ </div>
+</main>
+<script>
+function runDetection(){
+ const type=document.getElementById('testImage').value;
+ const map={pothole:['D40 · Pothole',92.4],long:['D00 · Longitudinal crack',89.1],trans:['D10 · Transverse crack',86.7],alligator:['D20 · Alligator crack',94.2]};
+ const r=map[type];
+ document.getElementById('detectionResult').innerHTML=`<div class="result"><span class="tag">SIMULATED MODEL OUTPUT</span><h3 style="margin:10px 0 5px">${r[0]}</h3><div class="row"><span class="muted">Confidence score</span><b style="font-size:23px">${r[1]}%</b></div><div class="bar"><span style="width:${r[1]}%"></span></div><p class="tiny">One sample object detected. A real deployment must run the connected YOLO11 RDD2022 checkpoint against the uploaded image.</p></div>`;
+}
+</script>
+</body>
+</html>
